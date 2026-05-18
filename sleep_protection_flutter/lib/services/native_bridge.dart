@@ -1,0 +1,163 @@
+import 'package:flutter/services.dart';
+
+class AppSettings {
+  final bool protectionEnabled;
+  final String sleepStart;
+  final String sleepEnd;
+  final List<String> whitelist;
+
+  AppSettings({
+    required this.protectionEnabled,
+    required this.sleepStart,
+    required this.sleepEnd,
+    required this.whitelist,
+  });
+
+  factory AppSettings.fromMap(Map<dynamic, dynamic> map) {
+    return AppSettings(
+      protectionEnabled: map['protectionEnabled'] as bool? ?? false,
+      sleepStart: map['sleepStart'] as String? ?? '23:00',
+      sleepEnd: map['sleepEnd'] as String? ?? '08:00',
+      whitelist: (map['whitelist'] as List?)?.cast<String>() ?? [],
+    );
+  }
+
+  AppSettings copyWith({
+    bool? protectionEnabled,
+    String? sleepStart,
+    String? sleepEnd,
+    List<String>? whitelist,
+  }) {
+    return AppSettings(
+      protectionEnabled: protectionEnabled ?? this.protectionEnabled,
+      sleepStart: sleepStart ?? this.sleepStart,
+      sleepEnd: sleepEnd ?? this.sleepEnd,
+      whitelist: whitelist ?? this.whitelist,
+    );
+  }
+}
+
+class LogEntry {
+  final String timestamp;
+  final String callerId;
+  final String eventType;
+  final String decision;
+  final String? message;
+
+  LogEntry({
+    required this.timestamp,
+    required this.callerId,
+    required this.eventType,
+    required this.decision,
+    this.message,
+  });
+
+  factory LogEntry.fromMap(Map<dynamic, dynamic> map) {
+    return LogEntry(
+      timestamp: map['timestamp'] as String? ?? '',
+      callerId: map['callerId'] as String? ?? '',
+      eventType: map['eventType'] as String? ?? '',
+      decision: map['decision'] as String? ?? '',
+      message: map['message'] as String?,
+    );
+  }
+}
+
+class NativeBridge {
+  static const MethodChannel _channel = MethodChannel('com.sleepapp.anel/bridge');
+
+  Future<AppSettings> getSettings() async {
+    final result = await _channel.invokeMethod('getSettings');
+    return AppSettings.fromMap(Map<dynamic, dynamic>.from(result));
+  }
+
+  Future<void> setProtectionEnabled(bool enabled) async {
+    await _channel.invokeMethod('setProtectionEnabled', {'enabled': enabled});
+  }
+
+  Future<void> setSleepSchedule(String start, String end) async {
+    await _channel.invokeMethod('setSleepSchedule', {'start': start, 'end': end});
+  }
+
+  Future<void> addToWhitelist(String number) async {
+    await _channel.invokeMethod('addToWhitelist', {'number': number});
+  }
+
+  Future<void> removeFromWhitelist(String number) async {
+    await _channel.invokeMethod('removeFromWhitelist', {'number': number});
+  }
+
+  Future<List<LogEntry>> getLog() async {
+    final result = await _channel.invokeMethod('getLog');
+    if (result == null) return [];
+    return (result as List)
+        .map((e) => LogEntry.fromMap(Map<dynamic, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<void> clearLog() async {
+    await _channel.invokeMethod('clearLog');
+  }
+
+  /// Checks if DND service is active
+  Future<bool> isDndEnabled() async {
+    try {
+      final result = await _channel.invokeMethod('isDndEnabled');
+      return result as bool? ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// Checks if app has DND access (required for Do Not Disturb mode)
+  Future<bool> canAccessDnd() async {
+    try {
+      final result = await _channel.invokeMethod('canAccessDnd');
+      return result as bool? ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// Opens DND access settings so user can grant permission
+  Future<void> openDndAccessSettings() async {
+    await _channel.invokeMethod('openDndAccessSettings');
+  }
+
+  /// Opens battery optimization settings so user can whitelist the app
+  Future<void> openBatteryOptimizationSettings() async {
+    await _channel.invokeMethod('openBatteryOptimizationSettings');
+  }
+
+  /// Resolves phone number to a contact name if contact permission is granted
+  Future<String?> getContactName(String number) async {
+    try {
+      final result = await _channel.invokeMethod('getContactName', {'number': number});
+      return result as String?;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Opens the system contact picker and returns a map with contact 'name' and 'number'
+  Future<Map<String, String>?> pickContact() async {
+    try {
+      final result = await _channel.invokeMethod('pickContact');
+      if (result == null) return null;
+      return Map<String, String>.from(result as Map);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Gets all contacts on the device (names and numbers)
+  Future<List<Map<String, String>>> getContacts() async {
+    try {
+      final result = await _channel.invokeMethod('getContacts');
+      if (result == null) return [];
+      return (result as List).map((e) => Map<String, String>.from(e as Map)).toList();
+    } catch (e) {
+      return [];
+    }
+  }
+}
