@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(Get-ChildItem -Recurse -Depth 2 \"D:\\\\Downloads\\\\Projects\\\\continue sleeping\" | ForEach-Object { $_.FullName })",
+      "PowerShell(Get-ChildItem -Recurse \"D:\\\\Downloads\\\\Projects\\\\continue sleeping\\\\ai-dev-stack\" | ForEach-Object { $_.FullName })",
+      "Bash(Get-ChildItem -Recurse \"D:\\\\Downloads\\\\Projects\\\\continue sleeping\")",
+      "Bash(Select-Object FullName, Length)",
+      "Bash(Sort-Object FullName)",
+      "Bash(pip list *)",
+      "Bash(findstr -i \"fastapi uvicorn pydantic openai anthropic httpx sqlite\")",
+      "Bash(flutter create *)",
+      "Bash(flutter pub *)",
+      "Bash(flutter build *)",
+      "Bash(adb logcat *)",
+      "PowerShell(Get-Command *)",
+      "PowerShell(Get-ChildItem *)",
+      "Bash(C:/Users/yashw/AppData/Local/Android/Sdk/platform-tools/adb.exe logcat *)",
+      "Bash(flutter clean *)",
+      "Bash(flutter --version)",
+      "Bash(uv run *)",
+      "Bash(node *)",
+      "Bash(./gradlew --stop)",
+      "Bash(python *)"
+    ]
+  }
+}
