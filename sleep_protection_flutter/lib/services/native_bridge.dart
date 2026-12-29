@@ -5,12 +5,16 @@ class AppSettings {
   final String sleepStart;
   final String sleepEnd;
   final List<String> whitelist;
+  final List<String> tempAllowlist;
+  final String ownerName;
 
   AppSettings({
     required this.protectionEnabled,
     required this.sleepStart,
     required this.sleepEnd,
     required this.whitelist,
+    this.tempAllowlist = const [],
+    this.ownerName = 'Eshaan',
   });
 
   factory AppSettings.fromMap(Map<dynamic, dynamic> map) {
@@ -19,6 +23,8 @@ class AppSettings {
       sleepStart: map['sleepStart'] as String? ?? '23:00',
       sleepEnd: map['sleepEnd'] as String? ?? '08:00',
       whitelist: (map['whitelist'] as List?)?.cast<String>() ?? [],
+      tempAllowlist: (map['tempAllowlist'] as List?)?.cast<String>() ?? [],
+      ownerName: map['ownerName'] as String? ?? 'Eshaan',
     );
   }
 
@@ -27,12 +33,16 @@ class AppSettings {
     String? sleepStart,
     String? sleepEnd,
     List<String>? whitelist,
+    List<String>? tempAllowlist,
+    String? ownerName,
   }) {
     return AppSettings(
       protectionEnabled: protectionEnabled ?? this.protectionEnabled,
       sleepStart: sleepStart ?? this.sleepStart,
       sleepEnd: sleepEnd ?? this.sleepEnd,
       whitelist: whitelist ?? this.whitelist,
+      tempAllowlist: tempAllowlist ?? this.tempAllowlist,
+      ownerName: ownerName ?? this.ownerName,
     );
   }
 }
@@ -85,6 +95,10 @@ class NativeBridge {
 
   Future<void> removeFromWhitelist(String number) async {
     await _channel.invokeMethod('removeFromWhitelist', {'number': number});
+  }
+
+  Future<void> removeFromTempAllowlist(String number) async {
+    await _channel.invokeMethod('removeFromTempAllowlist', {'number': number});
   }
 
   Future<List<LogEntry>> getLog() async {

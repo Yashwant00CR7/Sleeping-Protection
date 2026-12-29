@@ -555,6 +555,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Widget _buildGridOptions() {
     final whitelistCount = _settings?.whitelist.length ?? 0;
+    final tempCount = _settings?.tempAllowlist.length ?? 0;
+    final whitelistDesc = tempCount > 0
+        ? '$whitelistCount trusted · $tempCount temp'
+        : '$whitelistCount trusted ones';
 
     return GridView.count(
       shrinkWrap: true,
@@ -567,7 +571,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         _buildGridItem(
           icon: Icons.people_outline,
           title: 'Whitelist',
-          desc: '$whitelistCount trusted ones',
+          desc: whitelistDesc,
           color: const Color(0xFFE2C98A),
           onTap: () async {
             await Navigator.push(
@@ -575,6 +579,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               MaterialPageRoute(
                 builder: (_) => WhitelistScreen(
                   initialWhitelist: _settings?.whitelist ?? [],
+                  initialTempAllowlist: _settings?.tempAllowlist ?? [],
                 ),
               ),
             );
@@ -667,7 +672,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     return Column(
       children: [
         const Text(
-          'EMERGENCY INCOMING RULE',
+          'SLEEP CALL BYPASS RULE',
           style: TextStyle(
             fontFamily: 'Courier',
             fontSize: 11,
@@ -686,7 +691,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           ),
           padding: const EdgeInsets.all(12),
           child: const Text(
-            'Only whitelisted numbers who received our auto-reply within the past 1 hour can bypass call silencing by replying "EMERGENCY" to ring through.',
+            'Non-allow-listed callers during sleep hours receive an SMS from Eshaan\'s bot. If they reply "YES", they are temporarily allow-listed for the rest of this sleep window so their next call can reach you.',
             style: TextStyle(color: Colors.white38, fontSize: 11.5, height: 1.45),
             textAlign: TextAlign.center,
           ),
@@ -715,13 +720,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'This app silences incoming call ringers and auto-replies to SMS during your designated sleep hours completely offline.\n',
+                'This app silences incoming call ringers and auto-replies during your designated sleep hours completely offline.\n',
                 style: TextStyle(color: Colors.white),
               ),
               Text(
-                '• Silence Calls: via Do Not Disturb scheduling.\n'
-                '• SMS auto-reply: lets contacts know you are asleep.\n'
-                '• Bypass rule: whitelisted caller replies with "EMERGENCY" to ring through.\n'
+                '• Allow list: trusted callers ring through immediately.\n'
+                '• SMS auto-reply: other callers get a message from Eshaan\'s bot asking if they still want to call.\n'
+                '• Reply YES/NO: replying "YES" temporarily allow-lists the caller for the rest of this sleep window and sends a confirmation SMS.\n'
                 '• Fully local: no internet connection, no servers, zero telemetry.',
                 style: TextStyle(color: Colors.white60, height: 1.5),
               ),

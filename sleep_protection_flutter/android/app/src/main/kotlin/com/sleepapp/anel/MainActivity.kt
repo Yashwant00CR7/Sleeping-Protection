@@ -34,7 +34,9 @@ class MainActivity : FlutterActivity() {
                             "protectionEnabled" to settingsManager.isProtectionEnabled(),
                             "sleepStart" to settingsManager.getSleepStart(),
                             "sleepEnd" to settingsManager.getSleepEnd(),
-                            "whitelist" to settingsManager.getWhitelist().toList()
+                            "whitelist" to settingsManager.getWhitelist().toList(),
+                            "tempAllowlist" to settingsManager.getTempAllowlist().keys.toList(),
+                            "ownerName" to settingsManager.getOwnerName(),
                         )
                         result.success(settings)
                     } catch (e: Exception) {
@@ -99,6 +101,20 @@ class MainActivity : FlutterActivity() {
                         }
                         val settingsManager = SettingsManager(this)
                         settingsManager.removeFromWhitelist(number)
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("SETTINGS_ERROR", e.message, null)
+                    }
+                }
+                "removeFromTempAllowlist" -> {
+                    try {
+                        val number = call.argument<String>("number") ?: ""
+                        if (number.isEmpty()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        val settingsManager = SettingsManager(this)
+                        settingsManager.removeTempAllowlisted(number)
                         result.success(null)
                     } catch (e: Exception) {
                         result.error("SETTINGS_ERROR", e.message, null)

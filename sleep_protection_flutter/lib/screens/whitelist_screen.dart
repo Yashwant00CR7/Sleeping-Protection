@@ -5,8 +5,13 @@ import '../services/native_bridge.dart';
 
 class WhitelistScreen extends StatefulWidget {
   final List<String> initialWhitelist;
+  final List<String> initialTempAllowlist;
 
-  const WhitelistScreen({super.key, required this.initialWhitelist});
+  const WhitelistScreen({
+    super.key,
+    required this.initialWhitelist,
+    this.initialTempAllowlist = const [],
+  });
 
   @override
   State<WhitelistScreen> createState() => _WhitelistScreenState();
@@ -15,17 +20,20 @@ class WhitelistScreen extends StatefulWidget {
 class _WhitelistScreenState extends State<WhitelistScreen> {
   final NativeBridge _bridge = NativeBridge();
   late List<String> _whitelist;
+  late List<String> _tempAllowlist;
   final Map<String, String> _contactNames = {};
 
   @override
   void initState() {
     super.initState();
     _whitelist = List.from(widget.initialWhitelist);
+    _tempAllowlist = List.from(widget.initialTempAllowlist);
     _loadContactNames();
   }
 
   Future<void> _loadContactNames() async {
-    for (final number in _whitelist) {
+    final allNumbers = {..._whitelist, ..._tempAllowlist};
+    for (final number in allNumbers) {
       if (!_contactNames.containsKey(number)) {
         final name = await _bridge.getContactName(number);
         if (name != null && name.isNotEmpty) {
@@ -36,6 +44,22 @@ class _WhitelistScreenState extends State<WhitelistScreen> {
           }
         }
       }
+    }
+  }
+
+  Future<void> _removeTempNumber(String number) async {
+    await _bridge.removeFromTempAllowlist(number);
+    setState(() => _tempAllowlist.remove(number));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF1E233D),
+          content: Text(
+            'REMOVED $number FROM TEMP ALLOW-LIST',
+            style: const TextStyle(color: Color(0xFFFF6B6B), fontFamily: 'Courier', letterSpacing: 1.0),
+          ),
+        ),
+      );
     }
   }
 
@@ -269,7 +293,7 @@ class _WhitelistScreenState extends State<WhitelistScreen> {
           ),
 
           SafeArea(
-            child: _whitelist.isEmpty
+            child: _whitelist.isEmpty && _tempAllowlist.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(32),
@@ -302,7 +326,7 @@ class _WhitelistScreenState extends State<WhitelistScreen> {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'Whitelisted contacts will ring through normally during sleep protection window. Everyone else receives auto-reply.',
+                            'Allow-listed contacts ring through normally during sleep hours. Everyone else gets an SMS asking them to reply YES to be temporarily allow-listed.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.5),
@@ -331,78 +355,172 @@ class _WhitelistScreenState extends State<WhitelistScreen> {
                       ),
                     ),
                   )
-                : ListView.builder(
+                : ListView(
                     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                    itemCount: _whitelist.length,
-                    itemBuilder: (context, index) {
-                      final number = _whitelist[index];
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF0F1224),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFF1D223F), width: 1.5),
-                        ),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                          leading: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF15182C),
-                              shape: BoxShape.circle,
-                              border: Border.all(color: const Color(0xFF1E234A), width: 1),
-                            ),
-                            alignment: Alignment.center,
-                            child: const Icon(Icons.person_outline, color: Color(0xFFE2C98A), size: 20),
-                          ),
-                          title: Text(
-                            _contactNames[number] ?? number,
-                            style: const TextStyle(
+                    children: [
+                      if (_tempAllowlist.isNotEmpty) ...[
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 10),
+                          child: Text(
+                            'TEMPORARY (THIS SLEEP WINDOW)',
+                            style: TextStyle(
                               fontFamily: 'Courier',
-                              color: Colors.white,
                               fontWeight: FontWeight.bold,
-                              fontSize: 15,
+                              fontSize: 11,
+                              letterSpacing: 1.4,
+                              color: Color(0xFFE2C98A),
                             ),
                           ),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (_contactNames[number] != null) ...[
-                                Text(
-                                  number,
-                                  style: TextStyle(
-                                    fontFamily: 'Courier',
-                                    color: Colors.white.withValues(alpha: 0.5),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                              ],
-                              const Text(
-                                'UNRESTRICTED BYPASS ACCESS',
-                                style: TextStyle(
-                                  fontFamily: 'Courier',
-                                  color: Color(0xFF5C7CFA),
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 10,
-                                  letterSpacing: 0.5,
+                        ),
+                        ..._tempAllowlist.map((number) => Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F1224),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: const Color(0xFFE2C98A).withValues(alpha: 0.45),
+                                  width: 1.5,
                                 ),
                               ),
-                            ],
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                                leading: Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF15182C),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: const Color(0xFFE2C98A).withValues(alpha: 0.4), width: 1),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: const Icon(Icons.schedule, color: Color(0xFFE2C98A), size: 20),
+                                ),
+                                title: Text(
+                                  _contactNames[number] ?? number,
+                                  style: const TextStyle(
+                                    fontFamily: 'Courier',
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (_contactNames[number] != null) ...[
+                                      Text(
+                                        number,
+                                        style: TextStyle(
+                                          fontFamily: 'Courier',
+                                          color: Colors.white.withValues(alpha: 0.5),
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                    ],
+                                    const Text(
+                                      'REPLIED YES · CLEARS WHEN SLEEP ENDS',
+                                      style: TextStyle(
+                                        fontFamily: 'Courier',
+                                        color: Color(0xFFE2C98A),
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 10,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                trailing: IconButton(
+                                  icon: const Icon(Icons.close, color: Color(0xFFFF6B6B)),
+                                  onPressed: () => _removeTempNumber(number),
+                                ),
+                              ),
+                            )),
+                        if (_whitelist.isNotEmpty) const SizedBox(height: 12),
+                      ],
+                      if (_whitelist.isNotEmpty) ...[
+                        if (_tempAllowlist.isNotEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 10),
+                            child: Text(
+                              'PERMANENT ALLOW LIST',
+                              style: TextStyle(
+                                fontFamily: 'Courier',
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                                letterSpacing: 1.4,
+                                color: Colors.white54,
+                              ),
+                            ),
                           ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline, color: Color(0xFFFF6B6B)),
-                            onPressed: () => _removeNumber(number),
-                          ),
-                        ),
-                      );
-                    },
+                        ..._whitelist.map((number) => Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F1224),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: const Color(0xFF1D223F), width: 1.5),
+                              ),
+                              child: ListTile(
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                                leading: Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF15182C),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: const Color(0xFF1E234A), width: 1),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: const Icon(Icons.person_outline, color: Color(0xFFE2C98A), size: 20),
+                                ),
+                                title: Text(
+                                  _contactNames[number] ?? number,
+                                  style: const TextStyle(
+                                    fontFamily: 'Courier',
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (_contactNames[number] != null) ...[
+                                      Text(
+                                        number,
+                                        style: TextStyle(
+                                          fontFamily: 'Courier',
+                                          color: Colors.white.withValues(alpha: 0.5),
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                    ],
+                                    const Text(
+                                      'UNRESTRICTED BYPASS ACCESS',
+                                      style: TextStyle(
+                                        fontFamily: 'Courier',
+                                        color: Color(0xFF5C7CFA),
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 10,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                trailing: IconButton(
+                                  icon: const Icon(Icons.delete_outline, color: Color(0xFFFF6B6B)),
+                                  onPressed: () => _removeNumber(number),
+                                ),
+                              ),
+                            )),
+                      ],
+                    ],
                   ),
           ),
         ],
       ),
-      floatingActionButton: _whitelist.isEmpty
+      floatingActionButton: _whitelist.isEmpty && _tempAllowlist.isEmpty
           ? null
           : FloatingActionButton(
               backgroundColor: const Color(0xFFE2C98A),

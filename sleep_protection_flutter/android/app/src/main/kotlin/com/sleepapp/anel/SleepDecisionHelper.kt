@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 
@@ -15,6 +16,8 @@ object SleepDecisionHelper {
         val sleeping: Boolean,
         val whitelisted: Boolean,
         val normalizedNumber: String,
+        val permanentWhitelisted: Boolean = false,
+        val tempWhitelisted: Boolean = false,
     )
 
     fun evaluate(context: Context, rawNumber: String): Decision {
@@ -23,15 +26,18 @@ object SleepDecisionHelper {
         val start = parseTime(settings.getSleepStart(), LocalTime.of(23, 0))
         val end = parseTime(settings.getSleepEnd(), LocalTime.of(8, 0))
         val normalizedNumber = normalizePhoneNumber(rawNumber)
-        val whitelisted = settings.getWhitelist().any {
+        val permanentWhitelisted = settings.getWhitelist().any {
             matchesPhoneNumber(normalizedNumber, it)
         }
+        val tempWhitelisted = !permanentWhitelisted && settings.isTempAllowlisted(normalizedNumber)
 
         return Decision(
             enabled = settings.isProtectionEnabled(),
             sleeping = isWithinSleepWindow(now, start, end),
-            whitelisted = whitelisted,
+            whitelisted = permanentWhitelisted || tempWhitelisted,
             normalizedNumber = normalizedNumber,
+            permanentWhitelisted = permanentWhitelisted,
+            tempWhitelisted = tempWhitelisted,
         )
     }
 
@@ -65,13 +71,31 @@ object SleepDecisionHelper {
         }
     }
 
-    private fun parseTime(value: String, fallback: LocalTime): LocalTime {
+    fun parseTime(value: String, fallback: LocalTime): LocalTime {
         return try {
             LocalTime.parse(value)
         } catch (e: DateTimeParseException) {
             Log.e(TAG, "Invalid sleep schedule time: $value", e)
             fallback
         }
+    }
+
+    fun formatTimeDisplay(time: LocalTime): String {
+        return time.format(DateTimeFormatter.ofPattern("hh:mm a"))
+    }
+
+    fun getCurrentSleepWindowEndMillis(
+        now: LocalDateTime = LocalDateTime.now(),
+        start: LocalTime,
+        end: LocalTime,
+    ): Long {
+        val nowTime = now.toLocalTime()
+        val endDateTime = if (nowTime.isBefore(end)) {
+            end.atDate(now.toLocalDate())
+        } else {
+            end.atDate(now.toLocalDate().plusDays(1))
+        }
+        return endDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
 
     fun matchesPhoneNumber(caller: String, whitelistEntry: String): Boolean {
@@ -92,7 +116,7 @@ object SleepDecisionHelper {
         return false
     }
 
-    private fun isWithinSleepWindow(now: LocalTime, start: LocalTime, end: LocalTime): Boolean {
+    fun isWithinSleepWindow(now: LocalTime, start: LocalTime, end: LocalTime): Boolean {
         return if (start.isBefore(end)) {
             !now.isBefore(start) && now.isBefore(end)
         } else {

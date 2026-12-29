@@ -12,8 +12,8 @@ import android.provider.Telephony
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.format.DateTimeParseException
 
 class SMSInterceptorReceiver : BroadcastReceiver() {
 
@@ -21,25 +21,14 @@ class SMSInterceptorReceiver : BroadcastReceiver() {
         private const val TAG = "SMSInterceptor"
         private const val CHANNEL_ID = "sms_alerts"
         private const val NOTIFICATION_ID = 1002
-        private const val PREFS_NAME = "settings_prefs"
-        private const val KEY_WHITELIST = "whitelist"
-        private const val KEY_SLEEP_START = "sleep_start"
-        private const val KEY_SLEEP_END = "sleep_end"
-        private const val KEY_PROTECTION_ENABLED = "protection_enabled"
-        private const val KEY_LAST_AUTO_REPLY = "last_auto_reply"
-        private const val KEY_LAST_AUTO_REPLY_TIME = "last_auto_reply_time"
+        private const val EMERGENCY_WINDOW_MS = SettingsManager.AUTO_REPLY_WINDOW_MS
 
-        private const val AUTO_REPLY_COOLDOWN_MS = 300_000L // 5 minutes
-        private const val EMERGENCY_WINDOW_MS = 3_600_000L // 1 hour - EMERGENCY only valid within 1 hour of auto-reply
+        private val YES_REGEX = Regex("^\\s*yes\\b[!.]*\\s*$", RegexOption.IGNORE_CASE)
+        private val NO_REGEX = Regex("^\\s*no\\b[!.]*\\s*$", RegexOption.IGNORE_CASE)
 
+        fun isYesReply(body: String): Boolean = YES_REGEX.matches(body)
 
-        private fun isWithinSleepWindow(now: LocalTime, start: LocalTime, end: LocalTime): Boolean {
-            return if (start.isBefore(end)) {
-                !now.isBefore(start) && now.isBefore(end)
-            } else {
-                !now.isBefore(start) || now.isBefore(end)
-            }
-        }
+        fun isNoReply(body: String): Boolean = NO_REGEX.matches(body)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -50,81 +39,88 @@ class SMSInterceptorReceiver : BroadcastReceiver() {
 
         val sms = messages[0]
         val sender = sms.originatingAddress ?: return
-        val body = sms.messageBody ?: ""
+        val body = messages.joinToString(separator = "") { it.messageBody ?: "" }.trim()
 
         Log.d(TAG, "SMS from $sender: $body")
 
-        // Read settings synchronously
-        val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val enabled = prefs.getBoolean(KEY_PROTECTION_ENABLED, false)
-        val sleepStartStr = prefs.getString(KEY_SLEEP_START, "23:00") ?: "23:00"
-        val sleepEndStr = prefs.getString(KEY_SLEEP_END, "08:00") ?: "08:00"
-        val whitelistStr = prefs.getString(KEY_WHITELIST, "[]") ?: "[]"
-        val whitelist = try {
-            val jsonArray = org.json.JSONArray(whitelistStr)
-            (0 until jsonArray.length()).map { jsonArray.getString(it) }
-        } catch (e: Exception) {
-            // Fallback for old pipe-delimited format
-            if (whitelistStr.isEmpty()) emptyList() else whitelistStr.split("|").filter { it.isNotEmpty() }
-        }
+        val settings = SettingsManager(context)
+        val decision = SleepDecisionHelper.evaluate(context, sender)
+        val displayNumber = decision.normalizedNumber.ifEmpty { sender }
+        val enabled = decision.enabled
+        val isSleeping = decision.sleeping
 
-        val isWhitelisted = whitelist.any { SleepDecisionHelper.matchesPhoneNumber(sender, it) }
-        val now = LocalTime.now()
-        val sleepStart = parseTime(sleepStartStr, LocalTime.of(23, 0))
-        val sleepEnd = parseTime(sleepEndStr, LocalTime.of(8, 0))
-        val isSleeping = isWithinSleepWindow(now, sleepStart, sleepEnd)
+        Log.d(
+            TAG,
+            "Protection: enabled=$enabled, sleeping=$isSleeping, permanent=${decision.permanentWhitelisted}, temp=${decision.tempWhitelisted}"
+        )
+        logSmsEvent(context, displayNumber, body, "received")
 
-        Log.d(TAG, "Protection: enabled=$enabled, sleeping=$isSleeping, whitelisted=$isWhitelisted")
-        logSmsEvent(context, sender, body, "received")
-
-        // Handle EMERGENCY keyword - must be whitelisted AND recently auto-replied
-        if (body.contains("EMERGENCY", ignoreCase = true)) {
-            Log.d(TAG, "EMERGENCY keyword detected from $sender")
-
-            // Check if sender was recently auto-replied (within last hour)
-            val lastAutoReply = prefs.getString(KEY_LAST_AUTO_REPLY, null)
-            val lastAutoReplyTime = prefs.getLong(KEY_LAST_AUTO_REPLY_TIME, 0L)
-            val nowMs = System.currentTimeMillis()
-            val isRecentContact = lastAutoReply != null &&
-                    SleepDecisionHelper.matchesPhoneNumber(sender, lastAutoReply) &&
-                    (nowMs - lastAutoReplyTime) < EMERGENCY_WINDOW_MS
-
-            if (isWhitelisted && isRecentContact) {
-                Log.d(TAG, "Emergency override triggered - whitelisted AND recent contact")
-                val ringerHelper = RingerHelper(context)
-                ringerHelper.restoreRinger(120)
-                logSmsEvent(context, sender, body, "emergency_override")
-                showNotification(context, "Emergency Override Active", "Calls allowed for 2 minutes")
-            } else if (isWhitelisted && !isRecentContact) {
-                Log.d(TAG, "EMERGENCY ignored - whitelisted but not recently contacted")
-                logSmsEvent(context, sender, body, "emergency_ignored_not_recent")
-            } else {
-                Log.d(TAG, "EMERGENCY ignored - sender not in whitelist: $sender")
-                logSmsEvent(context, sender, body, "emergency_ignored_not_whitelisted")
-            }
-            // Still abort to prevent auto-reply loop
-            safeAbortBroadcast()
-            Log.d(TAG, "Broadcast aborted (EMERGENCY)")
+        if (!enabled) {
+            logSmsEvent(context, displayNumber, body, "protection_disabled")
             return
         }
 
-        // Log status and let standard SMS pass through normally without auto-reply
-        if (enabled && isSleeping) {
-            logSmsEvent(context, sender, body, "received_during_sleep")
-        } else if (!enabled) {
-            logSmsEvent(context, sender, body, "protection_disabled")
-        } else {
-            logSmsEvent(context, sender, body, "outside_sleep_hours")
+        if (!isSleeping) {
+            logSmsEvent(context, displayNumber, body, "outside_sleep_hours")
+            return
         }
-    }
 
-    private fun parseTime(value: String, fallback: LocalTime): LocalTime {
-        return try {
-            LocalTime.parse(value)
-        } catch (e: DateTimeParseException) {
-            Log.e(TAG, "Invalid sleep schedule time: $value", e)
-            fallback
+        val isYes = isYesReply(body)
+        val isNo = isNoReply(body)
+
+        if (isYes || isNo) {
+            val hasRecentReply = settings.hasRecentAutoReply(displayNumber, EMERGENCY_WINDOW_MS)
+            val sleepStart = SleepDecisionHelper.parseTime(settings.getSleepStart(), LocalTime.of(23, 0))
+            val sleepEnd = SleepDecisionHelper.parseTime(settings.getSleepEnd(), LocalTime.of(8, 0))
+            val endDisplay = SleepDecisionHelper.formatTimeDisplay(sleepEnd)
+            val ownerName = settings.getOwnerName()
+
+            if (!hasRecentReply) {
+                Log.d(TAG, "YES/NO reply ignored - no recent auto-reply sent to $displayNumber")
+                logSmsEvent(context, displayNumber, body, "reply_ignored_no_recent_call")
+                return
+            }
+
+            if (isYes) {
+                val expiresAtMs = SleepDecisionHelper.getCurrentSleepWindowEndMillis(
+                    now = LocalDateTime.now(),
+                    start = sleepStart,
+                    end = sleepEnd,
+                )
+                settings.addTempAllowlisted(displayNumber, expiresAtMs)
+                settings.clearPendingAutoReply(displayNumber)
+
+                val confirmMessage = "You are now allow-listed until $endDisplay. Please call again to reach $ownerName."
+                val sent = SmsHelper(context).sendSms(displayNumber, confirmMessage)
+                if (sent) {
+                    logSmsEvent(context, displayNumber, confirmMessage, "temp_allowlist_confirmed")
+                } else {
+                    logSmsEvent(context, displayNumber, body, "temp_allowlist_confirm_failed")
+                }
+
+                logSmsEvent(context, displayNumber, body, "temp_allowlisted")
+                showNotification(
+                    context,
+                    "Caller Temporarily Allow-Listed",
+                    "$displayNumber can call through until $endDisplay"
+                )
+                safeAbortBroadcast()
+                return
+            } else {
+                settings.clearPendingAutoReply(displayNumber)
+                val declineAck = "Okay, $ownerName won't be disturbed. Please try again after $endDisplay."
+                val sent = SmsHelper(context).sendSms(displayNumber, declineAck)
+                if (sent) {
+                    logSmsEvent(context, displayNumber, declineAck, "caller_declined_ack")
+                }
+                logSmsEvent(context, displayNumber, body, "caller_declined")
+                safeAbortBroadcast()
+                return
+            }
         }
+
+        // Standard SMS received during sleep hours
+        logSmsEvent(context, displayNumber, body, "received_during_sleep")
     }
 
     private fun safeAbortBroadcast() {

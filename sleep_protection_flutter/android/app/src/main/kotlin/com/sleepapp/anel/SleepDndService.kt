@@ -200,6 +200,7 @@ class SleepDndService : Service() {
         if (enabled && isSleeping) {
             enableDndMode()
         } else {
+            settings.clearTempAllowlist()
             disableDndMode()
             if (enabled) {
                 updateNotification("Sleep Protection Scheduled", "Waiting for sleep hours")

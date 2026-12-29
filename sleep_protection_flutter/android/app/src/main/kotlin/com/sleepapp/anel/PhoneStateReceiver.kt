@@ -58,7 +58,8 @@ class PhoneStateReceiver : BroadcastReceiver() {
             }
 
             if (decision.whitelisted) {
-                Log.d(TAG, "Whitelisted caller $displayNumber. Temporarily bypassing DND to allow call.")
+                val allowType = if (decision.tempWhitelisted) "temp_allowlisted_allowed" else "whitelisted_allowed"
+                Log.d(TAG, "Allowed caller $displayNumber ($allowType). Temporarily bypassing DND to allow call.")
                 prefs.edit().putBoolean("temp_dnd_bypass", true).apply()
                 val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -72,7 +73,7 @@ class PhoneStateReceiver : BroadcastReceiver() {
                         Log.e(TAG, "Failed to bypass DND for whitelisted caller", e)
                     }
                 }
-                SleepDecisionHelper.logInteraction(context, displayNumber, "call", "whitelisted_allowed")
+                SleepDecisionHelper.logInteraction(context, displayNumber, "call", allowType)
                 return
             }
 
@@ -83,10 +84,15 @@ class PhoneStateReceiver : BroadcastReceiver() {
                 return
             }
 
-            val autoReply = "Hello! The user is currently sleeping and cannot answer calls. If this is an EMERGENCY, reply with the word \"EMERGENCY\" in all caps to ring through. Otherwise, please wait until morning."
+            val settings = SettingsManager(context)
+            val ownerName = settings.getOwnerName()
+            val autoReply = "$ownerName's bot says that he is sleeping, this is his sleep time. " +
+                "Do you still want to call him? Reply YES to be allow-listed for this sleep window " +
+                "so your next call can reach him, or reply NO."
             val sent = SmsHelper(context).sendSms(displayNumber, autoReply)
 
             if (sent) {
+                settings.recordAutoReplySent(displayNumber, nowMs)
                 prefs.edit()
                     .putLong(lastReplyKey, nowMs)
                     .putString("last_auto_reply", displayNumber)
