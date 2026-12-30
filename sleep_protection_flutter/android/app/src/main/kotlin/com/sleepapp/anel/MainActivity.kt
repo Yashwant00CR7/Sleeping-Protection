@@ -173,6 +173,23 @@ class MainActivity : FlutterActivity() {
                         result.error("SETTINGS_ERROR", e.message, null)
                     }
                 }
+                "canAccessNotifications" -> {
+                    try {
+                        result.success(VoipCallNotificationService.isEnabled(this))
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+                "openNotificationAccessSettings" -> {
+                    try {
+                        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                        startActivity(intent)
+                        result.success(null)
+                    } catch (e: Exception) {
+                        result.error("SETTINGS_ERROR", e.message, null)
+                    }
+                }
                 "openBatteryOptimizationSettings" -> {
                     try {
                         val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)

@@ -98,6 +98,83 @@ object SleepDecisionHelper {
         return endDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
 
+    fun normalizeIdentifier(raw: String): String {
+        val trimmed = raw.trim()
+        val hasLetters = trimmed.any { it.isLetter() }
+        return if (!hasLetters && trimmed.count { it.isDigit() } >= 7) {
+            normalizePhoneNumber(trimmed)
+        } else {
+            trimmed
+        }
+    }
+
+    fun matchesIdentifier(a: String, b: String): Boolean {
+        val normA = a.trim()
+        val normB = b.trim()
+        if (normA.isEmpty() || normB.isEmpty()) return false
+        if (normA.equals(normB, ignoreCase = true)) return true
+        val digitsA = normA.count { it.isDigit() }
+        val digitsB = normB.count { it.isDigit() }
+        if (!normA.any { it.isLetter() } && !normB.any { it.isLetter() } && digitsA >= 7 && digitsB >= 7) {
+            return matchesPhoneNumber(normA, normB)
+        }
+        return false
+    }
+
+    fun isVoipCallerAllowlisted(
+        context: Context,
+        appName: String,
+        callerName: String,
+    ): Pair<Boolean, Boolean> {
+        val settings = SettingsManager(context)
+        val cleanCaller = callerName.trim()
+        if (cleanCaller.isEmpty()) return Pair(false, false)
+
+        val voipKey = "$appName:$cleanCaller"
+        val permList = settings.getWhitelist()
+
+        val permanentMatch = permList.any { entry ->
+            val trimmedEntry = entry.trim()
+            if (trimmedEntry.equals(cleanCaller, ignoreCase = true) ||
+                trimmedEntry.equals(voipKey, ignoreCase = true)
+            ) {
+                true
+            } else if (matchesPhoneNumber(cleanCaller, trimmedEntry)) {
+                true
+            } else {
+                val resolvedName = lookupContactName(context, trimmedEntry)
+                resolvedName != null && resolvedName.trim().equals(cleanCaller, ignoreCase = true)
+            }
+        }
+        if (permanentMatch) return Pair(true, false)
+
+        val tempMatch = settings.isTempAllowlisted(voipKey) ||
+            settings.isTempAllowlisted(cleanCaller)
+        return Pair(false, tempMatch)
+    }
+
+    private fun lookupContactName(context: Context, phoneNumber: String): String? {
+        return try {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.READ_CONTACTS
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                return null
+            }
+            val uri = android.net.Uri.withAppendedPath(
+                android.provider.ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                android.net.Uri.encode(phoneNumber)
+            )
+            val projection = arrayOf(android.provider.ContactsContract.PhoneLookup.DISPLAY_NAME)
+            context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun matchesPhoneNumber(caller: String, whitelistEntry: String): Boolean {
         val c = caller.replace(Regex("[^0-9]"), "")
         val w = whitelistEntry.replace(Regex("[^0-9]"), "")

@@ -114,38 +114,38 @@ class SettingsManager(private val context: Context) {
         prefs.edit().putString(key, json.toString()).apply()
     }
 
-    fun recordAutoReplySent(phoneNumber: String, timestampMs: Long = System.currentTimeMillis()) {
-        val normalized = SleepDecisionHelper.normalizePhoneNumber(phoneNumber).ifEmpty { phoneNumber }
+    fun recordAutoReplySent(identifier: String, timestampMs: Long = System.currentTimeMillis()) {
+        val normalized = SleepDecisionHelper.normalizeIdentifier(identifier)
         val map = readLongMap(KEY_PENDING_AUTO_REPLIES)
         // Prune expired entries while updating
         map.entries.removeIf { timestampMs - it.value > AUTO_REPLY_WINDOW_MS }
         // Remove any prior matching key to avoid duplicates across formatting differences
-        map.entries.removeIf { SleepDecisionHelper.matchesPhoneNumber(it.key, normalized) }
+        map.entries.removeIf { SleepDecisionHelper.matchesIdentifier(it.key, normalized) }
         map[normalized] = timestampMs
         writeLongMap(KEY_PENDING_AUTO_REPLIES, map)
     }
 
     fun hasRecentAutoReply(
-        phoneNumber: String,
+        identifier: String,
         windowMs: Long = AUTO_REPLY_WINDOW_MS,
         nowMs: Long = System.currentTimeMillis(),
     ): Boolean {
-        val normalized = SleepDecisionHelper.normalizePhoneNumber(phoneNumber).ifEmpty { phoneNumber }
+        val normalized = SleepDecisionHelper.normalizeIdentifier(identifier)
         val map = readLongMap(KEY_PENDING_AUTO_REPLIES)
         val beforeSize = map.size
         map.entries.removeIf { nowMs - it.value > windowMs }
         if (map.size != beforeSize) {
             writeLongMap(KEY_PENDING_AUTO_REPLIES, map)
         }
-        return map.entries.any { (number, sentAtMs) ->
-            SleepDecisionHelper.matchesPhoneNumber(normalized, number) && (nowMs - sentAtMs) <= windowMs
+        return map.entries.any { (key, sentAtMs) ->
+            SleepDecisionHelper.matchesIdentifier(normalized, key) && (nowMs - sentAtMs) <= windowMs
         }
     }
 
-    fun clearPendingAutoReply(phoneNumber: String) {
-        val normalized = SleepDecisionHelper.normalizePhoneNumber(phoneNumber).ifEmpty { phoneNumber }
+    fun clearPendingAutoReply(identifier: String) {
+        val normalized = SleepDecisionHelper.normalizeIdentifier(identifier)
         val map = readLongMap(KEY_PENDING_AUTO_REPLIES)
-        val removed = map.entries.removeIf { SleepDecisionHelper.matchesPhoneNumber(it.key, normalized) }
+        val removed = map.entries.removeIf { SleepDecisionHelper.matchesIdentifier(it.key, normalized) }
         if (removed) {
             writeLongMap(KEY_PENDING_AUTO_REPLIES, map)
         }
@@ -163,29 +163,29 @@ class SettingsManager(private val context: Context) {
         return map
     }
 
-    fun addTempAllowlisted(phoneNumber: String, expiresAtMs: Long) {
-        val normalized = SleepDecisionHelper.normalizePhoneNumber(phoneNumber).ifEmpty { phoneNumber }
+    fun addTempAllowlisted(identifier: String, expiresAtMs: Long) {
+        val normalized = SleepDecisionHelper.normalizeIdentifier(identifier)
         val map = getTempAllowlist().toMutableMap()
-        map.entries.removeIf { SleepDecisionHelper.matchesPhoneNumber(it.key, normalized) }
+        map.entries.removeIf { SleepDecisionHelper.matchesIdentifier(it.key, normalized) }
         map[normalized] = expiresAtMs
         writeLongMap(KEY_TEMP_ALLOWLIST, map)
     }
 
-    fun removeTempAllowlisted(phoneNumber: String) {
-        val normalized = SleepDecisionHelper.normalizePhoneNumber(phoneNumber).ifEmpty { phoneNumber }
+    fun removeTempAllowlisted(identifier: String) {
+        val normalized = SleepDecisionHelper.normalizeIdentifier(identifier)
         val map = readLongMap(KEY_TEMP_ALLOWLIST)
         val removed = map.entries.removeIf {
-            it.key == phoneNumber || SleepDecisionHelper.matchesPhoneNumber(it.key, normalized)
+            it.key == identifier || SleepDecisionHelper.matchesIdentifier(it.key, normalized)
         }
         if (removed) {
             writeLongMap(KEY_TEMP_ALLOWLIST, map)
         }
     }
 
-    fun isTempAllowlisted(phoneNumber: String, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val normalized = SleepDecisionHelper.normalizePhoneNumber(phoneNumber).ifEmpty { phoneNumber }
+    fun isTempAllowlisted(identifier: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val normalized = SleepDecisionHelper.normalizeIdentifier(identifier)
         val active = getTempAllowlist(nowMs)
-        return active.keys.any { SleepDecisionHelper.matchesPhoneNumber(normalized, it) }
+        return active.keys.any { SleepDecisionHelper.matchesIdentifier(normalized, it) }
     }
 
     fun clearTempAllowlist() {

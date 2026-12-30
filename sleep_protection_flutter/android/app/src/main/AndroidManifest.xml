@@ -67,6 +67,17 @@
             </intent-filter>
         </service>
 
+        <!-- VoIP Call & Message Interceptor (WhatsApp, Instagram, Snapchat, Telegram, etc.) -->
+        <service
+            android:name=".VoipCallNotificationService"
+            android:label="Sleep Protection VoIP Shield"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <!-- SMS Interceptor - highest priority to catch SMS before other apps -->
         <receiver
             android:name=".SMSInterceptorReceiver"

@@ -18,6 +18,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   AppSettings? _settings;
   bool _serviceRunning = false;
   bool _dndAccessGranted = false;
+  bool _notificationAccessGranted = false;
 
   late AnimationController _glowController;
   late Animation<double> _glowAnimation;
@@ -100,10 +101,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Future<void> _checkServiceStatus() async {
     try {
       final dndAccess = await _bridge.canAccessDnd();
+      final notifAccess = await _bridge.canAccessNotifications();
       final serviceRunning = await _bridge.isDndEnabled();
       if (mounted) {
         setState(() {
           _dndAccessGranted = dndAccess;
+          _notificationAccessGranted = notifAccess;
           _serviceRunning = serviceRunning;
         });
       }
@@ -274,6 +277,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
                   if (!_dndAccessGranted) ...[
                     _buildSetupBanner(),
+                    const SizedBox(height: 16),
+                  ],
+
+                  if (!_notificationAccessGranted) ...[
+                    _buildVoipSetupBanner(),
                     const SizedBox(height: 20),
                   ],
 
@@ -425,6 +433,57 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               },
               icon: const Icon(Icons.settings, size: 16),
               label: const Text('GRANT', style: TextStyle(fontFamily: 'Courier', fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVoipSetupBanner() {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF131A2E),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF5C7CFA).withValues(alpha: 0.45), width: 1),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.notifications_active_outlined, color: Color(0xFF5C7CFA), size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'VOIP CALL SHIELD',
+                style: TextStyle(
+                  fontFamily: 'Courier',
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFF5C7CFA).withValues(alpha: 0.95),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Enable Notification Access to silence & auto-reply to internet calls from WhatsApp, Instagram, Snapchat, Telegram, Messenger & Signal.',
+            style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFE2C98A),
+              ),
+              onPressed: () async {
+                await _bridge.openNotificationAccessSettings();
+                await Future.delayed(const Duration(seconds: 2));
+                await _checkServiceStatus();
+              },
+              icon: const Icon(Icons.settings, size: 16),
+              label: const Text('ENABLE', style: TextStyle(fontFamily: 'Courier', fontWeight: FontWeight.bold)),
             ),
           ),
         ],
@@ -691,7 +750,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           ),
           padding: const EdgeInsets.all(12),
           child: const Text(
-            'Non-allow-listed callers during sleep hours receive an SMS from Eshaan\'s bot. If they reply "YES", they are temporarily allow-listed for the rest of this sleep window so their next call can reach you.',
+            'Non-allow-listed callers (Phone, WhatsApp, Instagram, Snapchat & more) during sleep hours are silenced and prompted by Eshaan\'s bot. If they reply "YES", they are temporarily allow-listed for this sleep window.',
             style: TextStyle(color: Colors.white38, fontSize: 11.5, height: 1.45),
             textAlign: TextAlign.center,
           ),
@@ -720,13 +779,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'This app silences incoming call ringers and auto-replies during your designated sleep hours completely offline.\n',
+                'This app silences incoming phone & internet calls and auto-replies during your sleep hours completely offline.\n',
                 style: TextStyle(color: Colors.white),
               ),
               Text(
                 '• Allow list: trusted callers ring through immediately.\n'
-                '• SMS auto-reply: other callers get a message from Eshaan\'s bot asking if they still want to call.\n'
-                '• Reply YES/NO: replying "YES" temporarily allow-lists the caller for the rest of this sleep window and sends a confirmation SMS.\n'
+                '• Internet calls: enable Notification Access to trace WhatsApp, Instagram, Snapchat, Telegram, Messenger & Signal calls.\n'
+                '• Reply YES/NO: replying "YES" temporarily allow-lists the caller for the rest of this sleep window and sends a confirmation reply.\n'
                 '• Fully local: no internet connection, no servers, zero telemetry.',
                 style: TextStyle(color: Colors.white60, height: 1.5),
               ),

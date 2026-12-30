@@ -138,6 +138,21 @@ class NativeBridge {
     await _channel.invokeMethod('openDndAccessSettings');
   }
 
+  /// Checks if app has Notification Listener access (required for WhatsApp/Instagram/Snapchat calls)
+  Future<bool> canAccessNotifications() async {
+    try {
+      final result = await _channel.invokeMethod('canAccessNotifications');
+      return result as bool? ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// Opens Notification Access settings so user can enable VoIP call protection
+  Future<void> openNotificationAccessSettings() async {
+    await _channel.invokeMethod('openNotificationAccessSettings');
+  }
+
   /// Opens battery optimization settings so user can whitelist the app
   Future<void> openBatteryOptimizationSettings() async {
     await _channel.invokeMethod('openBatteryOptimizationSettings');
