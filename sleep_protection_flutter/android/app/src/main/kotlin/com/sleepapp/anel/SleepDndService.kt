@@ -106,7 +106,7 @@ class SleepDndService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_ENABLE_DND -> {
+            ACTION_ENABLE_DND, ACTION_SCHEDULE_DND, null -> {
                 checkAndUpdateDndState()
                 scheduleNextTransitionAlarm()
             }
@@ -114,10 +114,6 @@ class SleepDndService : Service() {
                 cancelDndCheck()
                 disableDndMode()
                 stopSelf()
-            }
-            ACTION_SCHEDULE_DND -> {
-                checkAndUpdateDndState()
-                scheduleNextTransitionAlarm()
             }
         }
         return START_STICKY
@@ -161,14 +157,8 @@ class SleepDndService : Service() {
     }
 
     private fun disableDndMode() {
-        try {
-            val notificationManager = getSystemService(NotificationManager::class.java)
-            notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-            Log.d(TAG, "DND disabled (INTERRUPTION_FILTER_ALL)")
-            updateNotification("Sleep Protection Inactive", "Calls will ring normally")
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to disable DND", e)
-        }
+        DndHelper.disableDndNow(this)
+        updateNotification("Sleep Protection Inactive", "Calls will ring normally")
     }
 
     private fun checkAndUpdateDndState() {
@@ -178,24 +168,9 @@ class SleepDndService : Service() {
         val sleepEnd = settings.getSleepEnd()
 
         val now = java.time.LocalTime.now()
-        val start = try {
-            java.time.LocalTime.parse(sleepStart)
-        } catch (e: DateTimeParseException) {
-            Log.e(TAG, "Invalid sleep start time: $sleepStart", e)
-            java.time.LocalTime.of(23, 0)
-        }
-        val end = try {
-            java.time.LocalTime.parse(sleepEnd)
-        } catch (e: DateTimeParseException) {
-            Log.e(TAG, "Invalid sleep end time: $sleepEnd", e)
-            java.time.LocalTime.of(8, 0)
-        }
-
-        val isSleeping = if (start.isBefore(end)) {
-            !now.isBefore(start) && now.isBefore(end)
-        } else {
-            !now.isBefore(start) || now.isBefore(end)
-        }
+        val start = SleepDecisionHelper.parseTime(sleepStart, java.time.LocalTime.of(23, 0))
+        val end = SleepDecisionHelper.parseTime(sleepEnd, java.time.LocalTime.of(8, 0))
+        val isSleeping = SleepDecisionHelper.isWithinSleepWindow(now, start, end)
 
         if (enabled && isSleeping) {
             enableDndMode()
@@ -225,22 +200,15 @@ class SleepDndService : Service() {
         val nowDate = now.toLocalDate()
         val nowTime = now.toLocalTime()
 
-        val start = try {
-            LocalTime.parse(sleepStart)
-        } catch (e: DateTimeParseException) {
-            LocalTime.of(23, 0)
-        }
-        val end = try {
-            LocalTime.parse(sleepEnd)
-        } catch (e: DateTimeParseException) {
-            LocalTime.of(8, 0)
+        val start = SleepDecisionHelper.parseTime(sleepStart, LocalTime.of(23, 0))
+        val end = SleepDecisionHelper.parseTime(sleepEnd, LocalTime.of(8, 0))
+
+        if (start == end) {
+            cancelDndCheck()
+            return
         }
 
-        val isSleeping = if (start.isBefore(end)) {
-            !nowTime.isBefore(start) && nowTime.isBefore(end)
-        } else {
-            !nowTime.isBefore(start) || nowTime.isBefore(end)
-        }
+        val isSleeping = SleepDecisionHelper.isWithinSleepWindow(nowTime, start, end)
 
         val nextTransitionDateTime = if (isSleeping) {
             if (nowTime.isBefore(end)) {

@@ -34,28 +34,42 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
         if (state == TelephonyManager.EXTRA_STATE_RINGING) {
             @Suppress("DEPRECATION")
-            val incomingNumber = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+            var incomingNumber = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
             val nowMs = System.currentTimeMillis()
             if (incomingNumber.isNullOrBlank()) {
-                val shouldLog = synchronized(dedupLock) {
-                    if (nowMs - lastUnknownRingAtMs >= RING_DEDUP_MS) {
-                        lastUnknownRingAtMs = nowMs
-                        true
-                    } else {
-                        false
+                val hasCallLog = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.READ_CALL_LOG
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!hasCallLog) {
+                    val shouldLog = synchronized(dedupLock) {
+                        if (nowMs - lastUnknownRingAtMs >= RING_DEDUP_MS) {
+                            lastUnknownRingAtMs = nowMs
+                            true
+                        } else {
+                            false
+                        }
                     }
+                    if (shouldLog) {
+                        Log.w(TAG, "Incoming call detected, READ_CALL_LOG denied")
+                        SleepDecisionHelper.logInteraction(
+                            context,
+                            "Unknown number",
+                            "call",
+                            "number_unavailable",
+                            "Grant Call Log permission so Android can display and check incoming numbers."
+                        )
+                    }
+                    return
                 }
-                if (shouldLog) {
-                    Log.w(TAG, "Incoming call detected, but number was not available")
-                    SleepDecisionHelper.logInteraction(
-                        context,
-                        "Unknown number",
-                        "call",
-                        "number_unavailable",
-                        "Grant Phone and Call Log permissions so Android can expose incoming numbers."
-                    )
+
+                // Android 9+ often emits a first RINGING broadcast with a blank number right
+                // before the second broadcast carrying the real number. Try CallLog fallback first.
+                incomingNumber = lookupRecentCallLogNumber(context)
+                if (incomingNumber.isNullOrBlank()) {
+                    Log.d(TAG, "First blank RINGING broadcast received; waiting for broadcast with number.")
+                    return
                 }
-                return
             }
 
             val decision = SleepDecisionHelper.evaluate(context, incomingNumber)
@@ -181,6 +195,37 @@ class PhoneStateReceiver : BroadcastReceiver() {
                     }
                 }
             }
+        }
+    }
+
+    private fun lookupRecentCallLogNumber(context: Context): String? {
+        return try {
+            val cutoffMs = System.currentTimeMillis() - 15_000L
+            val projection = arrayOf(
+                android.provider.CallLog.Calls.NUMBER,
+                android.provider.CallLog.Calls.DATE,
+                android.provider.CallLog.Calls.TYPE,
+            )
+            val selection = "${android.provider.CallLog.Calls.DATE} >= ?"
+            val selectionArgs = arrayOf(cutoffMs.toString())
+            val sortOrder = "${android.provider.CallLog.Calls.DATE} DESC"
+            context.contentResolver.query(
+                android.provider.CallLog.Calls.CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                sortOrder
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val number = cursor.getString(0)?.trim()
+                    if (!number.isNullOrEmpty()) number else null
+                } else {
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "CallLog fallback lookup failed: ${e.message}")
+            null
         }
     }
 }

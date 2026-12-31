@@ -20,6 +20,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   bool _dndAccessGranted = false;
   bool _notificationAccessGranted = false;
   bool _callLogGranted = true;
+  bool _systemDndActive = false;
 
   late AnimationController _glowController;
   late Animation<double> _glowAnimation;
@@ -105,12 +106,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       final notifAccess = await _bridge.canAccessNotifications();
       final callLogAccess = await _bridge.hasCallLogPermission();
       final serviceRunning = await _bridge.isDndEnabled();
+      final sysDnd = await _bridge.isSystemDndActive();
       if (mounted) {
         setState(() {
           _dndAccessGranted = dndAccess;
           _notificationAccessGranted = notifAccess;
           _callLogGranted = callLogAccess;
           _serviceRunning = serviceRunning;
+          _systemDndActive = sysDnd;
         });
       }
     } catch (e) {
@@ -290,6 +293,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
                   if (!_callLogGranted) ...[
                     _buildCallLogBanner(),
+                    const SizedBox(height: 16),
+                  ],
+
+                  if (_systemDndActive && !enabled) ...[
+                    _buildDndStuckBanner(),
                     const SizedBox(height: 20),
                   ],
 
@@ -543,6 +551,56 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               },
               icon: const Icon(Icons.settings, size: 16),
               label: const Text('OPEN SETTINGS', style: TextStyle(fontFamily: 'Courier', fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDndStuckBanner() {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF2C1E21),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFFF6B6B).withValues(alpha: 0.5), width: 1),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.do_not_disturb_on_outlined, color: Color(0xFFFF6B6B), size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'SYSTEM DND IS STILL ON',
+                style: TextStyle(
+                  fontFamily: 'Courier',
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFFFF6B6B).withValues(alpha: 0.95),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Sleep Protection is off, but Android Do Not Disturb is still active on your phone.',
+            style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFE2C98A),
+              ),
+              onPressed: () async {
+                await _bridge.disableDndNow();
+                await _checkServiceStatus();
+              },
+              icon: const Icon(Icons.do_not_disturb_off_outlined, size: 16),
+              label: const Text('TURN OFF DND', style: TextStyle(fontFamily: 'Courier', fontWeight: FontWeight.bold)),
             ),
           ),
         ],

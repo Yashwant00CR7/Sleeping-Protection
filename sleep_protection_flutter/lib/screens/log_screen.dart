@@ -361,7 +361,9 @@ class _LogScreenState extends State<LogScreen> {
                                                 overflow: TextOverflow.ellipsis,
                                               ),
                                             ),
-                                            if (entry.callerId.isNotEmpty && !_isWhitelisted(entry.callerId)) ...[
+                                            if (entry.callerId.isNotEmpty &&
+                                                entry.callerId != 'Unknown number' &&
+                                                !_isWhitelisted(entry.callerId)) ...[
                                               const SizedBox(width: 8),
                                               GestureDetector(
                                                 onTap: () => _addToWhitelist(entry.callerId),

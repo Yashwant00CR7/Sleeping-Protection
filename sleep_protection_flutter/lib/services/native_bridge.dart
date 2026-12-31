@@ -163,6 +163,26 @@ class NativeBridge {
     }
   }
 
+  /// Checks if Android system Do Not Disturb is currently active
+  Future<bool> isSystemDndActive() async {
+    try {
+      final result = await _channel.invokeMethod('isSystemDndActive');
+      return result as bool? ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /// Immediately turns off Android system Do Not Disturb
+  Future<bool> disableDndNow() async {
+    try {
+      final result = await _channel.invokeMethod('disableDndNow');
+      return result as bool? ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
   /// Opens battery optimization settings so user can whitelist the app
   Future<void> openBatteryOptimizationSettings() async {
     await _channel.invokeMethod('openBatteryOptimizationSettings');

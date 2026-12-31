@@ -201,6 +201,20 @@ class MainActivity : FlutterActivity() {
                         result.success(false)
                     }
                 }
+                "isSystemDndActive" -> {
+                    try {
+                        result.success(DndHelper.isSystemDndActive(this))
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+                "disableDndNow" -> {
+                    try {
+                        result.success(DndHelper.disableDndNow(this))
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
                 "openBatteryOptimizationSettings" -> {
                     try {
                         val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
@@ -270,10 +284,14 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun stopSleepService() {
+        // Synchronously turn off system DND so it never stays stuck ON if startService fails
+        DndHelper.disableDndNow(this)
         try {
             val dndIntent = SleepDndService.createIntent(this, SleepDndService.ACTION_DISABLE_DND)
             startService(dndIntent)
-        } catch (e: Exception) { }
+        } catch (e: Exception) {
+            android.util.Log.w("MainActivity", "stopSleepService startService failed: ${e.message}")
+        }
     }
 
     private fun createNotificationChannels() {

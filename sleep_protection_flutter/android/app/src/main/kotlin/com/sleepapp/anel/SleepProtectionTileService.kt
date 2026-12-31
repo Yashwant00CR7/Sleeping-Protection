@@ -26,6 +26,10 @@ class SleepProtectionTileService : TileService() {
 
         settingsManager.setProtectionEnabled(nextState)
 
+        if (!nextState) {
+            DndHelper.disableDndNow(this)
+        }
+
         // Start or stop service based on new state
         val dndIntent = if (nextState) {
             SleepDndService.createIntent(this, SleepDndService.ACTION_ENABLE_DND)
