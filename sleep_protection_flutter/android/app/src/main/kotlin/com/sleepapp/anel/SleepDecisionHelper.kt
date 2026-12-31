@@ -121,35 +121,52 @@ object SleepDecisionHelper {
         return false
     }
 
+    fun cleanDisplayName(raw: String): String {
+        return raw
+            .replace(Regex("[\\p{Cf}\\u200B-\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
+            .replace('\u00A0', ' ')
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .removePrefix("~")
+            .trim()
+    }
+
     fun isVoipCallerAllowlisted(
         context: Context,
         appName: String,
         callerName: String,
+        extraCandidates: List<String> = emptyList(),
     ): Pair<Boolean, Boolean> {
         val settings = SettingsManager(context)
-        val cleanCaller = callerName.trim()
-        if (cleanCaller.isEmpty()) return Pair(false, false)
+        val candidates = (listOf(callerName) + extraCandidates)
+            .map { cleanDisplayName(it) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (candidates.isEmpty()) return Pair(false, false)
 
-        val voipKey = "$appName:$cleanCaller"
         val permList = settings.getWhitelist()
 
         val permanentMatch = permList.any { entry ->
-            val trimmedEntry = entry.trim()
-            if (trimmedEntry.equals(cleanCaller, ignoreCase = true) ||
-                trimmedEntry.equals(voipKey, ignoreCase = true)
-            ) {
-                true
-            } else if (matchesPhoneNumber(cleanCaller, trimmedEntry)) {
-                true
-            } else {
-                val resolvedName = lookupContactName(context, trimmedEntry)
-                resolvedName != null && resolvedName.trim().equals(cleanCaller, ignoreCase = true)
+            val trimmedEntry = cleanDisplayName(entry)
+            val resolvedName = lookupContactName(context, entry)?.let { cleanDisplayName(it) }
+            candidates.any { candidate ->
+                val voipKey = "$appName:$candidate"
+                trimmedEntry.equals(candidate, ignoreCase = true) ||
+                    trimmedEntry.equals(voipKey, ignoreCase = true) ||
+                    matchesPhoneNumber(candidate, trimmedEntry) ||
+                    (resolvedName != null && (
+                        resolvedName.equals(candidate, ignoreCase = true) ||
+                            candidate.contains(resolvedName, ignoreCase = true) ||
+                            resolvedName.contains(candidate, ignoreCase = true)
+                        ))
             }
         }
         if (permanentMatch) return Pair(true, false)
 
-        val tempMatch = settings.isTempAllowlisted(voipKey) ||
-            settings.isTempAllowlisted(cleanCaller)
+        val tempMatch = candidates.any { candidate ->
+            settings.isTempAllowlisted("$appName:$candidate") ||
+                settings.isTempAllowlisted(candidate)
+        }
         return Pair(false, tempMatch)
     }
 

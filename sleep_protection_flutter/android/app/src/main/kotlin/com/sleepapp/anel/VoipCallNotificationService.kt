@@ -147,6 +147,7 @@ class VoipCallNotificationService : NotificationListenerService() {
                 voipKey = voipKey,
                 cacheKey = normalizedCacheKey,
                 notification = notification,
+                extras = extras,
                 text = text,
                 isMissedOnly = isMissedCall && !isCall,
                 settings = settings,
@@ -183,14 +184,17 @@ class VoipCallNotificationService : NotificationListenerService() {
         voipKey: String,
         cacheKey: String,
         notification: Notification,
+        extras: Bundle,
         text: String,
         isMissedOnly: Boolean,
         settings: SettingsManager,
     ) {
+        val extraCandidates = extractExtraCallerCandidates(extras)
         val (permanentAllowed, tempAllowed) = SleepDecisionHelper.isVoipCallerAllowlisted(
             this,
             appName,
             callerName,
+            extraCandidates,
         )
         val allowed = permanentAllowed || tempAllowed
 
@@ -335,8 +339,12 @@ class VoipCallNotificationService : NotificationListenerService() {
     }
 
     private fun extractCallerName(extras: Bundle, appName: String): String {
-        val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val convTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.trim().orEmpty()
+        val rawTitle = SleepDecisionHelper.cleanDisplayName(
+            extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        )
+        val convTitle = SleepDecisionHelper.cleanDisplayName(
+            extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString().orEmpty()
+        )
         val candidate = when {
             rawTitle.isNotEmpty() && !rawTitle.equals(appName, ignoreCase = true) -> rawTitle
             convTitle.isNotEmpty() && !convTitle.equals(appName, ignoreCase = true) -> convTitle
@@ -344,7 +352,34 @@ class VoipCallNotificationService : NotificationListenerService() {
         }
         return candidate
             .replace(Regex("\\s*\\(\\d+\\s+messages?\\)\\s*$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s*\\(WhatsApp\\)\\s*$", RegexOption.IGNORE_CASE), "")
             .trim()
+    }
+
+    private fun extractExtraCallerCandidates(extras: Bundle): List<String> {
+        val results = mutableListOf<String>()
+        extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.let {
+            if (it.isNotBlank()) results.add(it)
+        }
+        extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.let {
+            if (it.isNotBlank()) results.add(it)
+        }
+        extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.let {
+            if (it.isNotBlank()) results.add(it)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                @Suppress("DEPRECATION")
+                val people = extras.getParcelableArrayList<android.app.Person>(Notification.EXTRA_PEOPLE_LIST)
+                people?.forEach { person ->
+                    person.name?.toString()?.takeIf { it.isNotBlank() }?.let { results.add(it) }
+                    person.uri?.takeIf { it.isNotBlank() }?.let { results.add(it) }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not inspect EXTRA_PEOPLE_LIST: ${e.message}")
+            }
+        }
+        return results
     }
 
     private fun extractMessageText(extras: Bundle): String {
@@ -431,15 +466,27 @@ class VoipCallNotificationService : NotificationListenerService() {
 
     private fun bypassDndTemporarily() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("temp_dnd_bypass", true).commit()
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val alreadyBypassed = prefs.getBoolean("temp_dnd_bypass", false)
+        val prevVol = audioManager.getStreamVolume(AudioManager.STREAM_RING)
+        if (!alreadyBypassed) {
+            prefs.edit()
+                .putBoolean("temp_dnd_bypass", true)
+                .putInt("saved_ring_volume", prevVol)
+                .commit()
+        }
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
                 if (notificationManager.isNotificationPolicyAccessGranted) {
                     notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
                 }
-                val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
                 audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL
+                if (prevVol == 0) {
+                    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_RING)
+                    val targetVol = (maxVol * 0.7).toInt().coerceAtLeast(1)
+                    audioManager.setStreamVolume(AudioManager.STREAM_RING, targetVol, 0)
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to bypass DND for allow-listed VoIP caller", e)
             }
@@ -448,17 +495,20 @@ class VoipCallNotificationService : NotificationListenerService() {
 
     private fun restoreDndIfSleeping() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("temp_dnd_bypass", false).commit()
+        val savedVol = prefs.getInt("saved_ring_volume", -1)
+        prefs.edit()
+            .putBoolean("temp_dnd_bypass", false)
+            .remove("saved_ring_volume")
+            .commit()
         val decision = SleepDecisionHelper.evaluate(this, "")
         if (decision.enabled && decision.sleeping) {
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            DndHelper.enablePriorityDndIfAllowed(this)
+            if (savedVol > 0) {
                 try {
-                    if (notificationManager.isNotificationPolicyAccessGranted) {
-                        notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-                    }
+                    val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    audioManager.setStreamVolume(AudioManager.STREAM_RING, savedVol, 0)
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed to restore DND after VoIP call", e)
+                    Log.w(TAG, "Failed to restore ring volume after VoIP call: ${e.message}")
                 }
             }
         }
