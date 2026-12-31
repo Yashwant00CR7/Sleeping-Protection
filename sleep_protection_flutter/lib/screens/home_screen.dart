@@ -19,6 +19,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   bool _serviceRunning = false;
   bool _dndAccessGranted = false;
   bool _notificationAccessGranted = false;
+  bool _callLogGranted = true;
 
   late AnimationController _glowController;
   late Animation<double> _glowAnimation;
@@ -102,11 +103,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     try {
       final dndAccess = await _bridge.canAccessDnd();
       final notifAccess = await _bridge.canAccessNotifications();
+      final callLogAccess = await _bridge.hasCallLogPermission();
       final serviceRunning = await _bridge.isDndEnabled();
       if (mounted) {
         setState(() {
           _dndAccessGranted = dndAccess;
           _notificationAccessGranted = notifAccess;
+          _callLogGranted = callLogAccess;
           _serviceRunning = serviceRunning;
         });
       }
@@ -282,6 +285,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
                   if (!_notificationAccessGranted) ...[
                     _buildVoipSetupBanner(),
+                    const SizedBox(height: 16),
+                  ],
+
+                  if (!_callLogGranted) ...[
+                    _buildCallLogBanner(),
                     const SizedBox(height: 20),
                   ],
 
@@ -484,6 +492,57 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               },
               icon: const Icon(Icons.settings, size: 16),
               label: const Text('ENABLE', style: TextStyle(fontFamily: 'Courier', fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCallLogBanner() {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF2B2314),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2C98A).withValues(alpha: 0.45), width: 1),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.call_outlined, color: Color(0xFFE2C98A), size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'CALL LOG ACCESS REQUIRED',
+                style: TextStyle(
+                  fontFamily: 'Courier',
+                  fontWeight: FontWeight.bold,
+                  color: const Color(0xFFE2C98A).withValues(alpha: 0.95),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Android hides incoming caller numbers without Call Log permission, which prevents allow-listed calls from ringing through and SMS replies from sending.',
+            style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFE2C98A),
+              ),
+              onPressed: () async {
+                await openAppSettings();
+                await Future.delayed(const Duration(seconds: 2));
+                await _checkServiceStatus();
+              },
+              icon: const Icon(Icons.settings, size: 16),
+              label: const Text('OPEN SETTINGS', style: TextStyle(fontFamily: 'Courier', fontWeight: FontWeight.bold)),
             ),
           ),
         ],

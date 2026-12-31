@@ -14,7 +14,11 @@ class PhoneStateReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "PhoneStateReceiver"
         private const val AUTO_REPLY_COOLDOWN_MS = 300_000L
+        private const val RING_DEDUP_MS = 2_500L
         private const val PREFS_NAME = "settings_prefs"
+        private const val KEY_SAVED_RING_VOLUME = "saved_ring_volume"
+        private const val KEY_LAST_RING_NUMBER = "last_ring_number"
+        private const val KEY_LAST_RING_AT = "last_ring_at"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -26,21 +30,43 @@ class PhoneStateReceiver : BroadcastReceiver() {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
         if (state == TelephonyManager.EXTRA_STATE_RINGING) {
+            @Suppress("DEPRECATION")
             val incomingNumber = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
             if (incomingNumber.isNullOrBlank()) {
                 Log.w(TAG, "Incoming call detected, but number was not available")
-                SleepDecisionHelper.logInteraction(
-                    context,
-                    "Unknown number",
-                    "call",
-                    "number_unavailable",
-                    "Grant Phone and Call Log permissions so Android can expose incoming numbers."
-                )
+                // Deduplicate rapid blank broadcasts (Android 9+ emits twice)
+                val nowMs = System.currentTimeMillis()
+                val lastAt = prefs.getLong("last_unknown_ring_at", 0L)
+                if (nowMs - lastAt >= RING_DEDUP_MS) {
+                    prefs.edit().putLong("last_unknown_ring_at", nowMs).apply()
+                    SleepDecisionHelper.logInteraction(
+                        context,
+                        "Unknown number",
+                        "call",
+                        "number_unavailable",
+                        "Grant Phone and Call Log permissions so Android can expose incoming numbers."
+                    )
+                }
                 return
             }
 
             val decision = SleepDecisionHelper.evaluate(context, incomingNumber)
             val displayNumber = decision.normalizedNumber.ifEmpty { incomingNumber }
+
+            // Deduplicate identical RINGING broadcasts (static + dynamic receiver / dual emissions)
+            val nowMs = System.currentTimeMillis()
+            val lastRingNum = prefs.getString(KEY_LAST_RING_NUMBER, null)
+            val lastRingAt = prefs.getLong(KEY_LAST_RING_AT, 0L)
+            if (lastRingNum != null &&
+                SleepDecisionHelper.matchesPhoneNumber(lastRingNum, displayNumber) &&
+                (nowMs - lastRingAt) < RING_DEDUP_MS
+            ) {
+                return
+            }
+            prefs.edit()
+                .putString(KEY_LAST_RING_NUMBER, displayNumber)
+                .putLong(KEY_LAST_RING_AT, nowMs)
+                .apply()
 
             Log.d(
                 TAG,
@@ -59,16 +85,25 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
             if (decision.whitelisted) {
                 val allowType = if (decision.tempWhitelisted) "temp_allowlisted_allowed" else "whitelisted_allowed"
-                Log.d(TAG, "Allowed caller $displayNumber ($allowType). Temporarily bypassing DND to allow call.")
-                prefs.edit().putBoolean("temp_dnd_bypass", true).apply()
+                Log.d(TAG, "Allowed caller $displayNumber ($allowType). Bypassing DND and ensuring audible ringer.")
                 val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                val prevVol = audioManager.getStreamVolume(AudioManager.STREAM_RING)
+                prefs.edit()
+                    .putBoolean("temp_dnd_bypass", true)
+                    .putInt(KEY_SAVED_RING_VOLUME, prevVol)
+                    .apply()
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     try {
                         if (notificationManager.isNotificationPolicyAccessGranted) {
                             notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
                         }
-                        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                         audioManager.ringerMode = AudioManager.RINGER_MODE_NORMAL
+                        if (prevVol == 0) {
+                            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_RING)
+                            val targetVol = (maxVol * 0.7).toInt().coerceAtLeast(1)
+                            audioManager.setStreamVolume(AudioManager.STREAM_RING, targetVol, 0)
+                        }
                     } catch (e: Exception) {
                         Log.e(TAG, "Failed to bypass DND for whitelisted caller", e)
                     }
@@ -78,7 +113,6 @@ class PhoneStateReceiver : BroadcastReceiver() {
             }
 
             val lastReplyKey = "last_call_reply_$displayNumber"
-            val nowMs = System.currentTimeMillis()
             if (nowMs - prefs.getLong(lastReplyKey, 0L) < AUTO_REPLY_COOLDOWN_MS) {
                 SleepDecisionHelper.logInteraction(context, displayNumber, "call", "auto_reply_cooldown")
                 return
@@ -86,9 +120,9 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
             val settings = SettingsManager(context)
             val ownerName = settings.getOwnerName()
-            val autoReply = "$ownerName's bot says that he is sleeping, this is his sleep time. " +
-                "Do you still want to call him? Reply YES to be allow-listed for this sleep window " +
-                "so your next call can reach him, or reply NO."
+            // Keep <= 160 chars so it sends as 1 single reliable GSM SMS segment
+            val autoReply = "$ownerName's bot: He is sleeping right now. Still want to call? " +
+                "Reply YES to be allow-listed for this sleep window, or NO."
             val sent = SmsHelper(context).sendSms(displayNumber, autoReply)
 
             if (sent) {
@@ -105,24 +139,31 @@ class PhoneStateReceiver : BroadcastReceiver() {
                     displayNumber,
                     "call",
                     "auto_reply_failed",
-                    "Could not send SMS. Check SMS permission, SIM state, and default SMS support."
+                    "Could not queue SMS. Check SEND_SMS permission and SIM state."
                 )
             }
         } else if (state == TelephonyManager.EXTRA_STATE_IDLE || state == TelephonyManager.EXTRA_STATE_OFFHOOK) {
             val wasBypassed = prefs.getBoolean("temp_dnd_bypass", false)
             if (wasBypassed) {
                 Log.d(TAG, "Call ended/answered. Restoring DND state.")
-                prefs.edit().putBoolean("temp_dnd_bypass", false).apply()
+                val savedVol = prefs.getInt(KEY_SAVED_RING_VOLUME, -1)
+                prefs.edit()
+                    .putBoolean("temp_dnd_bypass", false)
+                    .remove(KEY_SAVED_RING_VOLUME)
+                    .apply()
 
                 // Re-enable DND if protection is still enabled and we are in sleep hours
                 val decision = SleepDecisionHelper.evaluate(context, "")
-                if (decision.enabled && decision.sleeping && SleepDndService.isRunning) {
+                if (decision.enabled && decision.sleeping) {
                     val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                         try {
                             if (notificationManager.isNotificationPolicyAccessGranted) {
                                 notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
                                 val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                                if (savedVol >= 0) {
+                                    audioManager.setStreamVolume(AudioManager.STREAM_RING, savedVol, 0)
+                                }
                                 audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
                                 Log.d(TAG, "DND restored to priority silence")
                             }

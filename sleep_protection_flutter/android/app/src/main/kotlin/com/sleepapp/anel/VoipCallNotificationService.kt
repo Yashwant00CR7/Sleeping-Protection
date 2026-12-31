@@ -227,9 +227,8 @@ class VoipCallNotificationService : NotificationListenerService() {
         }
 
         val ownerName = settings.getOwnerName()
-        val autoReply = "$ownerName's bot says that he is sleeping, this is his sleep time. " +
-            "Do you still want to call him? Reply YES to be allow-listed for this sleep window " +
-            "so your next call can reach him, or reply NO."
+        val autoReply = "$ownerName's bot: He is sleeping right now. Still want to call? " +
+            "Reply YES to be allow-listed for this sleep window, or NO."
 
         val replyAction = findReplyAction(notification) ?: cachedReplyActions[cacheKey]
         val sent = if (replyAction != null) {
@@ -320,9 +319,8 @@ class VoipCallNotificationService : NotificationListenerService() {
         val lastSent = lastPromptSentAt[cacheKey] ?: 0L
         if (replyAction != null && nowMs - lastSent >= COOLDOWN_MS) {
             val ownerName = settings.getOwnerName()
-            val autoReply = "$ownerName's bot says that he is sleeping, this is his sleep time. " +
-                "Do you still want to call him? Reply YES to be allow-listed for this sleep window " +
-                "so your next call can reach him, or reply NO."
+            val autoReply = "$ownerName's bot: He is sleeping right now. Still want to call? " +
+                "Reply YES to be allow-listed for this sleep window, or NO."
             if (sendInlineReply(replyAction, autoReply)) {
                 lastPromptSentAt[cacheKey] = nowMs
                 awaitingPromptDelivery.remove(cacheKey)
@@ -386,7 +384,8 @@ class VoipCallNotificationService : NotificationListenerService() {
 
     private fun isBotEcho(text: String): Boolean {
         val lower = text.lowercase()
-        return lower.contains("'s bot says that he is sleeping") ||
+        return lower.contains("'s bot: he is sleeping right now") ||
+            lower.contains("'s bot says that he is sleeping") ||
             lower.contains("you are now allow-listed until") ||
             lower.contains("won't be disturbed. please try again after")
     }

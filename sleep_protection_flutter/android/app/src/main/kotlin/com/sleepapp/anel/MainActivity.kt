@@ -190,6 +190,17 @@ class MainActivity : FlutterActivity() {
                         result.error("SETTINGS_ERROR", e.message, null)
                     }
                 }
+                "hasCallLogPermission" -> {
+                    try {
+                        val granted = ContextCompat.checkSelfPermission(
+                            this,
+                            android.Manifest.permission.READ_CALL_LOG
+                        ) == PackageManager.PERMISSION_GRANTED
+                        result.success(granted)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
                 "openBatteryOptimizationSettings" -> {
                     try {
                         val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)

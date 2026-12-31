@@ -153,6 +153,16 @@ class NativeBridge {
     await _channel.invokeMethod('openNotificationAccessSettings');
   }
 
+  /// Checks if READ_CALL_LOG permission is granted (required on Android 9+ to read caller numbers)
+  Future<bool> hasCallLogPermission() async {
+    try {
+      final result = await _channel.invokeMethod('hasCallLogPermission');
+      return result as bool? ?? false;
+    } catch (e) {
+      return false;
+    }
+  }
+
   /// Opens battery optimization settings so user can whitelist the app
   Future<void> openBatteryOptimizationSettings() async {
     await _channel.invokeMethod('openBatteryOptimizationSettings');

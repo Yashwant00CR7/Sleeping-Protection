@@ -88,6 +88,24 @@
             </intent-filter>
         </receiver>
 
+        <!-- Phone State Receiver - statically registered so incoming calls are always checked against allow-list -->
+        <receiver
+            android:name=".PhoneStateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- SMS Sent Result Receiver - logs real carrier success/failure -->
+        <receiver
+            android:name=".SmsSentReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.sleepapp.anel.ACTION_SMS_SENT" />
+            </intent-filter>
+        </receiver>
+
         <!-- Boot completed receiver - restarts service after reboot -->
         <receiver
             android:name=".BootCompletedReceiver"
