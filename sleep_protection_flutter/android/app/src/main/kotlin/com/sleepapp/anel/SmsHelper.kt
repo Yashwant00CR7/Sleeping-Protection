@@ -10,12 +10,13 @@ import android.telephony.SmsManager
 import android.telephony.SubscriptionManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import java.util.concurrent.atomic.AtomicInteger
 
 class SmsHelper(private val context: Context) {
 
     companion object {
         private const val TAG = "SmsHelper"
-        private var requestCodeCounter = 100
+        private val requestCodeCounter = AtomicInteger((System.currentTimeMillis() and 0x3FFFFFFF).toInt())
     }
 
     private fun resolveSmsManager(): SmsManager {
@@ -68,8 +69,7 @@ class SmsHelper(private val context: Context) {
             putExtra(SmsSentReceiver.EXTRA_MESSAGE, message)
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val code = synchronized(Companion) { requestCodeCounter++ }
-        return PendingIntent.getBroadcast(context, code, intent, flags)
+        return PendingIntent.getBroadcast(context, requestCodeCounter.incrementAndGet(), intent, flags)
     }
 
     fun sendSms(phoneNumber: String, message: String): Boolean {
@@ -94,9 +94,10 @@ class SmsHelper(private val context: Context) {
                 val sentIntent = createSentIntent(cleanNumber, message)
                 smsManager.sendTextMessage(cleanNumber, null, message, sentIntent, null)
             } else {
-                val sentIntents = ArrayList<PendingIntent>()
-                for (i in parts.indices) {
-                    sentIntents.add(createSentIntent(cleanNumber, message))
+                val sentIntents = ArrayList<PendingIntent?>()
+                sentIntents.add(createSentIntent(cleanNumber, message))
+                for (i in 1 until parts.size) {
+                    sentIntents.add(null)
                 }
                 smsManager.sendMultipartTextMessage(cleanNumber, null, parts, sentIntents, null)
             }

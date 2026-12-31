@@ -196,6 +196,10 @@ class VoipCallNotificationService : NotificationListenerService() {
 
         if (allowed) {
             if (!isMissedOnly) {
+                if (activeAllowedCallKeys.contains(sbn.key)) {
+                    // Already bypassed and logged; skip per-second timer updates
+                    return
+                }
                 activeAllowedCallKeys.add(sbn.key)
                 bypassDndTemporarily()
             }
@@ -358,6 +362,12 @@ class VoipCallNotificationService : NotificationListenerService() {
 
         val lowerText = text.lowercase()
         val lowerSubText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.lowercase().orEmpty()
+        if (lowerText.contains("ongoing") ||
+            lowerText.contains("call in progress") ||
+            lowerText.contains("return to call")
+        ) {
+            return false
+        }
         if (CALL_KEYWORDS.any { lowerText.contains(it) || lowerSubText.contains(it) } &&
             !isMissedCallText(text)
         ) {
@@ -421,7 +431,7 @@ class VoipCallNotificationService : NotificationListenerService() {
 
     private fun bypassDndTemporarily() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("temp_dnd_bypass", true).apply()
+        prefs.edit().putBoolean("temp_dnd_bypass", true).commit()
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
@@ -438,16 +448,14 @@ class VoipCallNotificationService : NotificationListenerService() {
 
     private fun restoreDndIfSleeping() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("temp_dnd_bypass", false).apply()
+        prefs.edit().putBoolean("temp_dnd_bypass", false).commit()
         val decision = SleepDecisionHelper.evaluate(this, "")
-        if (decision.enabled && decision.sleeping && SleepDndService.isRunning) {
+        if (decision.enabled && decision.sleeping) {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 try {
                     if (notificationManager.isNotificationPolicyAccessGranted) {
                         notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-                        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-                        audioManager.ringerMode = AudioManager.RINGER_MODE_SILENT
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to restore DND after VoIP call", e)

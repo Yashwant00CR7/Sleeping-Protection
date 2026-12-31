@@ -23,8 +23,8 @@ class SMSInterceptorReceiver : BroadcastReceiver() {
         private const val NOTIFICATION_ID = 1002
         private const val EMERGENCY_WINDOW_MS = SettingsManager.AUTO_REPLY_WINDOW_MS
 
-        private val YES_REGEX = Regex("^\\s*yes\\b[!.]*\\s*$", RegexOption.IGNORE_CASE)
-        private val NO_REGEX = Regex("^\\s*no\\b[!.]*\\s*$", RegexOption.IGNORE_CASE)
+        private val YES_REGEX = Regex("^\\s*yes\\b[!.,?]*\\s*$", RegexOption.IGNORE_CASE)
+        private val NO_REGEX = Regex("^\\s*no\\b[!.,?]*\\s*$", RegexOption.IGNORE_CASE)
 
         fun isYesReply(body: String): Boolean = YES_REGEX.matches(body)
 
